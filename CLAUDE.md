@@ -10,30 +10,30 @@ roBaは左右分離型のZMKキーボードファームウェア設定リポジ�
 
 ## ビルド・デプロイ
 
-GitHub Actionsで自動ビルド。ローカルビルドは不要（pushまたはPR作成時に自動実行）。
+CIは持たない。ビルドはローカルのコンテナ(Apple `container` + `zmkfirmware/zmk-build-arm`)で行い、リポジトリはコード保存のみ。ビルドツールは dotfiles の `scripts/cmd/zmk-build`。
 
-- ファームウェアビルド: `.github/workflows/build.yml` - push/PR/手動トリガー
-- キーマップ図生成: `.github/workflows/draw.yml` - **手動トリガーのみ**（workflow_dispatch）
-
-ビルド成果物（`.uf2`）はGitHub ActionsのArtifactsからダウンロード。
-
-### デプロイスキル
-
-キーマップ変更後はスキルを使用：
-
-```
-/zmk-deploy
+```bash
+cd ~/.config/scripts && go build -o ~/.local/bin/zmk-build ./cmd/zmk-build   # 初回のみ
+zmk-build              # R/L/reset の3つをビルドし firmware/ へ出力
+zmk-build R            # 右手のみ
+zmk-build flash R      # bootloaderモード(リセット2回押し)のキーボードへ書き込み
 ```
 
-コミット→プッシュ→ビルド監視→ファームウェアダウンロード→書き込みを自動化。
+- 書き込み先ボリュームは `XIAO-SENSE`(または `NO NAME`)。コピー時の `could not copy extended attributes` は正常(UF2が即リブートする)
+- 初回はイメージ取得(約630MB)とwest updateで数分かかる。west作業ディレクトリは `~/.cache/zmk-roBa`(再利用される)
+- ビルドが `index.lock: File exists` で落ちたら、前回中断で残ったコンテナ(`container ls`)を `container stop` してから `~/.cache/zmk-roBa` 配下の `.git/index.lock` を消す
+- `firmware/` は `.gitignore` 対象(コミットしない)
+- キーマップ図(`keymap-drawer/`)は自動生成しない。更新するときは keymap-drawer を手元で実行する
 
-### ビルドターゲット（build.yaml）
+### ビルドターゲット
 
 | shield | 備考 |
 |--------|------|
 | `roBa_R` | 右手側（studio-rpc-usb-uart snippetあり） |
 | `roBa_L` | 左手側 |
 | `settings_reset` | BLEペアリングリセット用 |
+
+ターゲット定義は `zmk-build` の `targets`。
 
 ## アーキテクチャ
 
@@ -52,8 +52,8 @@ boards/shields/roBa/
 ├── roBa_L.conf     # 左手側設定（ペリフェラル）
 └── roBa_R.conf     # 右手側設定（セントラル、PMW3610、ZMK Studio）
 
-firmware/           # ビルド済み.uf2ファイル（手動管理）
-keymap-drawer/      # キーマップ可視化（YAML・SVG、draw.ymlで生成）
+firmware/           # ビルド済み.uf2ファイル（gitignore）
+keymap-drawer/      # キーマップ可視化（YAML・SVG）
 ```
 
 ### 左右分割構成
