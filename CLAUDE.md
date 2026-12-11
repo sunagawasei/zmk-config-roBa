@@ -1,115 +1,65 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+## 概要
 
-## プロジェクト概要
+Seeeduino XIAO BLE (nRF52840) ベースの左右分離型 ZMK キーボード `roBa` のファームウェア設定 (`sunagawasei/zmk-config-roBa`)。
 
-roBaは左右分離型のZMKキーボードファームウェア設定リポジトリ。Seeeduino XIAO BLE（nRF52840）をMCUとして使用し、右手側にPMW3610トラックボールセンサーを搭載。
-
-- GitHub: `sunagawasei/zmk-config-roBa`
+- **右手 (`roBa_R`)**: セントラル (親機)。PMW3610 トラックボール搭載、ZMK Studio 対応 (`studio-rpc-usb-uart` snippet あり)。
+- **左手 (`roBa_L`)**: ペリフェラル (子機)。ロータリーエンコーダー搭載。
 
 ## ビルド・デプロイ
 
-CIは持たない。ビルドはローカルのコンテナ(Apple `container` + `zmkfirmware/zmk-build-arm`)で行い、リポジトリはコード保存のみ。ビルドツールは dotfiles の `scripts/cmd/zmk-build`。
+CI は持たない。Apple `container` + `zmkfirmware/zmk-build-arm` と dotfiles の `scripts/cmd/zmk-build` を使ってローカルでビルドする (デプロイ手順は `.claude/skills/zmk-deploy/SKILL.md` を参照)。
 
 ```bash
 cd ~/.config/scripts && go build -o ~/.local/bin/zmk-build ./cmd/zmk-build   # 初回のみ
-zmk-build              # R/L/reset の3つをビルドし firmware/ へ出力
-zmk-build R            # 右手のみ
-zmk-build flash R      # bootloaderモード(リセット2回押し)のキーボードへ書き込み
+zmk-build              # roBa_R / roBa_L / settings_reset を firmware/ へ出力
+zmk-build R            # 右手のみ (左手は zmk-build L)
+zmk-build flash R      # bootloader モード (リセット 2 回押し) のキーボードへ書き込み
 ```
 
-- 書き込み先ボリュームは `XIAO-SENSE`(または `NO NAME`)。コピー時の `could not copy extended attributes` は正常(UF2が即リブートする)
-- 初回はイメージ取得(約630MB)とwest updateで数分かかる。west作業ディレクトリは `~/.cache/zmk-roBa`(再利用される)
-- ビルドが `index.lock: File exists` で落ちたら、前回中断で残ったコンテナ(`container ls`)を `container stop` してから `~/.cache/zmk-roBa` 配下の `.git/index.lock` を消す
-- `firmware/` は `.gitignore` 対象(コミットしない)
-- キーマップ図(`keymap-drawer/`)は自動生成しない。更新するときは keymap-drawer を手元で実行する
+- **ターゲット**: `roBa_R` / `roBa_L` / `settings_reset` (BLE ペアリングリセット用)。定義元は `zmk-build` の `targets`。
+- **書き込み時の挙動**: 書き込み先ボリュームは `XIAO-SENSE` (または `NO NAME`)。UF2 コピー直後に即再起動するため、`could not copy extended attributes` が出ても正常。
+- **キャッシュと初回コスト**: 初回はイメージ取得 (約 630MB) と `west update` に数分かかる。west 作業ディレクトリ `~/.cache/zmk-roBa` は次回以降再利用される。
+- **既知の罠 (`index.lock: File exists`)**: 前回の中断コンテナが残っているときに起きる。`container ls` で残存コンテナを `container stop` してから、`~/.cache/zmk-roBa` 配下の `.git/index.lock` を削除する。
+- **生成物**: `firmware/` は `.gitignore` 対象でコミットしない。キーマップ図 (`keymap-drawer/`) は自動生成されないため、更新時は手元で `keymap-drawer` を実行する。
 
-### ビルドターゲット
-
-| shield | 備考 |
-|--------|------|
-| `roBa_R` | 右手側（studio-rpc-usb-uart snippetあり） |
-| `roBa_L` | 左手側 |
-| `settings_reset` | BLEペアリングリセット用 |
-
-ターゲット定義は `zmk-build` の `targets`。
-
-## アーキテクチャ
-
-### ディレクトリ構成
-
-```
-config/
-├── roBa.keymap     # キーマップ定義（レイヤー、コンボ、マクロ、ビヘイビア）
-├── roBa.json       # ZMK Studio用物理レイアウト
-└── west.yml        # Westマニフェスト（外部モジュール定義）
-
-boards/shields/roBa/
-├── roBa.dtsi       # 共通デバイスツリー（物理レイアウト、マトリクス、センサー）
-├── roBa_L.overlay  # 左手側オーバーレイ（エンコーダー有効化、col-gpios）
-├── roBa_R.overlay  # 右手側オーバーレイ（トラックボールSPI設定）
-├── roBa_L.conf     # 左手側設定（ペリフェラル）
-└── roBa_R.conf     # 右手側設定（セントラル、PMW3610、ZMK Studio）
-
-firmware/           # ビルド済み.uf2ファイル（gitignore）
-keymap-drawer/      # キーマップ可視化（YAML・SVG）
-```
-
-### 左右分割構成
-
-- **右手側（roBa_R）**: セントラル（親機）。トラックボール搭載、ZMK Studio対応
-- **左手側（roBa_L）**: ペリフェラル（子機）。ロータリーエンコーダー搭載
-
-### キーマップレイヤー
-
-| # | 名前 | 概要 |
-|---|------|------|
-| 0 | default_layer | QWERTY配列 |
-| 1 | FUNCTION | ファンクションキー、スクリーンショット |
-| 2 | NUM | 数字・記号 |
-| 3 | ARROW | カーソル移動、Home/End |
-| 4 | MOUSE | マウスボタン（automouse-layer自動遷移） |
-| 5 | SCROLL | トラックボールスクロールモード |
-| 6 | layer_6 | Bluetooth設定（BT_SEL 0-4、BT_CLR）、ブートローダー |
-
-### 外部依存（west.yml）
-
-- **ZMK本体**: `zmkfirmware/zmk` (v0.3-branch)
-- **トラックボールドライバー**: `kumamuk-git/zmk-pmw3610-driver` (PMW3610センサー)
-- **マウスキートグル**: `badjeff/zmk-behavior-mouse-key-toggle`
-
-## 編集時の注意
+## 編集先の対応
 
 | 変更内容 | 対象ファイル |
-|----------|-------------|
-| キーマップ変更 | `config/roBa.keymap` |
-| トラックボール感度・動作 | `boards/shields/roBa/roBa_R.conf`のCONFIG_PMW3610_* |
-| 物理配線変更 | `boards/shields/roBa/roBa.dtsi`のkscan0とdefault_transform |
-| 外部モジュール追加 | `config/west.yml` |
+|---|---|
+| キーマップ・コンボ・マクロ | `config/roBa.keymap` |
+| トラックボール感度・動作 | `boards/shields/roBa/roBa_R.conf` (`CONFIG_PMW3610_*`) |
+| 物理配線・マトリクス | `boards/shields/roBa/roBa.dtsi` (`kscan0` / `default_transform`) |
+| 外部モジュール (ZMK / ドライバ) | `config/west.yml` |
 
-### PMW3610主要チューニングパラメータ
+## キーマップとハードウェアの要点
 
-| パラメータ | 現在値 | 説明 |
-|-----------|--------|------|
-| `CONFIG_PMW3610_CPI` | 400 | 通常時のカーソル感度 |
-| `CONFIG_PMW3610_AUTOMOUSE_TIMEOUT_MS` | 700 | 動き検知後にMOUSEレイヤーを維持する時間(ms) |
-| `CONFIG_PMW3610_MOVEMENT_THRESHOLD` | 3 | automouse-layer遷移の最小移動量 |
-| `CONFIG_PMW3610_SCROLL_TICK` | 16 | スクロール1ステップの移動量 |
+### レイヤー構成
 
-### キーマップ構造のポイント
+| # | 名前 | 役割 |
+|---|---|---|
+| 0 | `default_layer` | QWERTY 配列 |
+| 1 | `FUNCTION` | ファンクションキー・スクリーンショット |
+| 2 | `NUM` | 数字・記号 |
+| 3 | `ARROW` | カーソル移動・Home/End |
+| 4 | `MOUSE` | マウスボタン (`automouse-layer` で自動遷移) |
+| 5 | `SCROLL` | トラックボールスクロールモード |
+| 6 | `layer_6` | Bluetooth 設定 (`BT_SEL 0-4` / `BT_CLR`)・ブートローダー |
 
-- **comboのkey-positions**: keymapの全キーを左から右・上から下で連番付けした番号（0始まり）
-- **lt_to_layer_0ビヘイビア**: ホールドで指定レイヤーへmo、タップでlayer_0へ戻るカスタムホールドタップ
-- **automouse-layer**: PMW3610ドライバーが移動検知時に自動でlayer 4（MOUSE）へ遷移、タイムアウト後にdefaultへ戻る
-- **scroll-layers**: layer 5（SCROLL）でトラックボールをスクロール入力として扱う
-- **mt グローバル設定**: `tap-preferred`フレーバー、tapping-term 200ms（roBa.keymap先頭で定義）
+### 構造上の注意
 
-### トラックボールSPIピン配線（右手側）
+- `combo` の `key-positions` は、keymap の全キーを左から右・上から下へ 0 始まりで振った連番。
+- `lt_to_layer_0` はホールドで指定レイヤーへ `mo`、タップで layer 0 に戻るカスタムホールドタップ。
+- `automouse-layer` はトラックボール移動検知時に自動で layer 4 (`MOUSE`) へ遷移し、タイムアウト後に default へ戻る。
+- `scroll-layers` は layer 5 (`SCROLL`) でトラックボールをスクロール入力として扱う。
+- `mt` グローバル設定は `tap-preferred`・tapping-term `200ms` (`config/roBa.keymap` 先頭)。
 
-| 信号 | nRF52840ピン |
-|------|-------------|
-| SCK | P0.5 |
-| MOSI/MISO | P0.4（半二重） |
-| CS | P0.9 |
-| IRQ | P0.2 |
+### PMW3610 トラックボール (右手側)
+
+- 主要調整パラメータ (実値は `boards/shields/roBa/roBa_R.conf`):
+  - `CONFIG_PMW3610_CPI`: 通常時のカーソル感度
+  - `CONFIG_PMW3610_AUTOMOUSE_TIMEOUT_MS`: 移動検知後に MOUSE レイヤーを維持する時間 (ms)
+  - `CONFIG_PMW3610_MOVEMENT_THRESHOLD`: `automouse-layer` 遷移に必要な最小移動量
+  - `CONFIG_PMW3610_SCROLL_TICK`: スクロール 1 ステップあたりの移動量
+- SPI ピン配線 (nRF52840): `SCK=P0.5`、`MOSI/MISO=P0.4` (半二重共用)、`CS=P0.9`、`IRQ=P0.2`。
